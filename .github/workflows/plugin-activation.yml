@@ -22,28 +22,31 @@ jobs:
           MYSQL_PASSWORD: wordpress
           MYSQL_DATABASE: wordpress_test
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3
     
     - name: Set up PHP
-      uses: shivammathur/setup-php@v2
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
       with:
         coverage: none
         php-version: "8.2"
 
     - name: Install PHP Dependencies
-      uses: ramsey/composer-install@v3
+      uses: ramsey/composer-install@a8d0d959d41457692a5e2041bd9b757a119e3f # v3
 
     - name: Install Subversion (SVN)
       run: sudo apt-get install -y subversion
 
     - name: Set up WordPress and WordPress Test Library
-      uses: sjinks/setup-wordpress-test-library@master
+      uses: sjinks/setup-wordpress-test-library@5412b38c2da42e3c64420d13151b80cd8156446d # master
       with:
         version: latest
     
     - name: Install WP-CLI
       run: |
-        curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+        WP_CLI_VERSION=3.0.1
+        WP_CLI_SHA256=9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161
+        curl -fsSL -o wp-cli.phar "https://github.com/wp-cli/wp-cli/releases/download/v${WP_CLI_VERSION}/wp-cli-${WP_CLI_VERSION}.phar"
+        echo "${WP_CLI_SHA256}  wp-cli.phar" | sha256sum -c -
         chmod +x wp-cli.phar
         sudo mv wp-cli.phar /usr/local/bin/wp
         wp config create --force --dbname=wordpress_test --dbuser=wordpress --dbpass=wordpress --dbhost=127.0.0.1 --path=/tmp/wordpress

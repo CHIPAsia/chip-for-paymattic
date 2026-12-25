@@ -451,10 +451,20 @@ class Chip_Paymattic_Processor {
 			return;
 		}
 
-		$submission  = ( new Submission() )->getSubmission( $submission_id );
+		$submission = ( new Submission() )->getSubmission( $submission_id );
+
+		if ( ! $submission ) {
+			return;
+		}
+
+		if ( ! isset( $data['submission_hash'] ) || ! is_string( $data['submission_hash'] )
+			|| ! hash_equals( (string) $submission->submission_hash, $data['submission_hash'] ) ) {
+			return;
+		}
+
 		$transaction = $this->getTransaction( $submission_id );
 
-		if ( ! $transaction || ! $submission ) {
+		if ( ! $transaction ) {
 			return;
 		}
 
@@ -462,9 +472,17 @@ class Chip_Paymattic_Processor {
 		$chip    = Chip_Paymattic_API::get_instance( $option['secret_key'], '' );
 		$payment = $chip->get_payment( $transaction['charge_id'] );
 
-		$GLOBALS['wpdb']->get_results(
-			"SELECT GET_LOCK('pymtc_chip_payment_$submission_id', 15);"
-		);
+		if ( ! is_array( $payment ) ) {
+			return;
+		}
+
+		if ( ! $this->acquire_payment_lock( $submission_id ) ) {
+			wp_die(
+				esc_html__( 'The payment is still being processed. Please try again in a moment.', 'chip-for-paymattic' ),
+				'',
+				array( 'response' => 503 )
+			);
+		}
 
 		// The lock is released in a finally block. Every early return below
 		// would otherwise leave it held for the rest of the connection, and on
@@ -485,9 +503,7 @@ class Chip_Paymattic_Processor {
 				$this->handleFailed( $submission, $transaction, $payment );
 			}
 		} finally {
-			$GLOBALS['wpdb']->get_results(
-				"SELECT RELEASE_LOCK('pymtc_chip_payment_$submission_id');"
-			);
+			$this->release_payment_lock( $submission_id );
 		}
 
 		$redirect_url = $this->getSuccessURL( Form::getForm( $transaction->form_id ), $submission );
@@ -724,20 +740,42 @@ class Chip_Paymattic_Processor {
 	 */
 	private function success_callback( $submission_id ) {
 
-		$submission  = ( new Submission() )->getSubmission( $submission_id );
-		$option      = $this->get_settings( $submission->form_id );
-		$transaction = $this->getTransaction( $submission_id );
+		$submission = ( new Submission() )->getSubmission( $submission_id );
 
-		if ( ! $transaction || ! $submission ) {
+		if ( ! $submission ) {
 			return;
 		}
 
+		$transaction = $this->getTransaction( $submission_id );
+
+		if ( ! $transaction || 'paid' === $transaction->status ) {
+			return;
+		}
+
+		$rate_key = 'pymtc_chip_cb_rate_' . $submission_id;
+		$hits     = (int) get_transient( $rate_key );
+
+		if ( $hits >= 20 ) {
+			status_header( 429 );
+			header( 'Retry-After: 60' );
+			return;
+		}
+
+		set_transient( $rate_key, $hits + 1, MINUTE_IN_SECONDS );
+
+		$option  = $this->get_settings( $submission->form_id );
 		$chip    = Chip_Paymattic_API::get_instance( $option['secret_key'], '' );
 		$payment = $chip->get_payment( $transaction['charge_id'] );
 
-		$GLOBALS['wpdb']->get_results(
-			"SELECT GET_LOCK('pymtc_chip_payment_$submission_id', 15);"
-		);
+		if ( ! is_array( $payment ) ) {
+			return;
+		}
+
+		if ( ! $this->acquire_payment_lock( $submission_id ) ) {
+			status_header( 503 );
+			header( 'Retry-After: 60' );
+			return;
+		}
 
 		// Released in a finally block; see the note in redirect().
 		try {
@@ -751,10 +789,41 @@ class Chip_Paymattic_Processor {
 				$this->handlePaid( $submission, $transaction, $payment );
 			}
 		} finally {
-			$GLOBALS['wpdb']->get_results(
-				"SELECT RELEASE_LOCK('pymtc_chip_payment_$submission_id');"
-			);
+			$this->release_payment_lock( $submission_id );
 		}
+	}
+
+	/**
+	 * Acquires the per-submission MySQL advisory lock.
+	 *
+	 * @param int $submission_id The submission id.
+	 * @return bool True when this request holds the lock.
+	 */
+	private function acquire_payment_lock( $submission_id ) {
+		$locked = $GLOBALS['wpdb']->get_var(
+			$GLOBALS['wpdb']->prepare(
+				'SELECT GET_LOCK(%s, %d)',
+				'pymtc_chip_payment_' . $submission_id,
+				15
+			)
+		);
+
+		return '1' === (string) $locked;
+	}
+
+	/**
+	 * Releases the per-submission MySQL advisory lock.
+	 *
+	 * @param int $submission_id The submission id.
+	 * @return void
+	 */
+	private function release_payment_lock( $submission_id ) {
+		$GLOBALS['wpdb']->get_var(
+			$GLOBALS['wpdb']->prepare(
+				'SELECT RELEASE_LOCK(%s)',
+				'pymtc_chip_payment_' . $submission_id
+			)
+		);
 	}
 }
 

@@ -12,7 +12,7 @@ jobs:
 
     steps:
       - name: Checkout Git repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3
 
       - name: Extract version from tag
         id: vars
@@ -34,7 +34,7 @@ jobs:
 
       - name: Checkout SVN
         run: |
-          svn checkout --username "$SVN_USERNAME" --password "$SVN_PASSWORD" --non-interactive --trust-server-cert https://plugins.svn.wordpress.org/chip-for-paymattic/ svn-tags
+          svn checkout --non-interactive https://plugins.svn.wordpress.org/chip-for-paymattic/ svn-tags
 
       - name: Check for version conflict
         run: |
@@ -69,7 +69,7 @@ jobs:
           COMMIT_MSG=$(git log -1 --pretty=%B)
 
           cd svn-tags
-          svn commit -m "$COMMIT_MSG" \
+          printf '%s' "$SVN_PASSWORD" | svn commit -m "$COMMIT_MSG" \
             --username "$SVN_USERNAME" \
-            --password "$SVN_PASSWORD" \
-            --non-interactive --trust-server-cert
+            --password-from-stdin \
+            --non-interactive
