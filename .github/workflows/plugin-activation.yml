@@ -31,7 +31,7 @@ jobs:
         php-version: "8.2"
 
     - name: Install PHP Dependencies
-      uses: ramsey/composer-install@a8d0d959d41457692a5e2041bd9b757a119e3f # v3
+      uses: ramsey/composer-install@a8d0d959dab41457692a5e2041bd9b757a119e3f # v3
 
     - name: Install Subversion (SVN)
       run: sudo apt-get install -y subversion

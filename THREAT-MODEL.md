@@ -61,11 +61,11 @@ Development files that do not ship in the WordPress.org package: `.github/` work
 - invariants:
   - I1 The caller is not trusted for state: only `payment_method=chip` with an integer `submission_id` is handled, and every status write is gated by a fresh CHIP purchase read. Enforced: `includes/class-processor.php` `callback`, `success_callback`.
   - I2 No status change happens unless the CHIP purchase `reference` equals the Paymattic transaction id. Enforced: `includes/class-processor.php` `success_callback`, `redirect`.
-  - I3 A transaction is set paid only when CHIP reports `paid`; it is set failed only when CHIP does not report `paid` and it is not already paid; an already-paid transaction is never re-flagged. Enforced: `includes/class-processor.php` `success_callback`, `redirect`, `handlePaid`, `handleFailed`.
+  - I3 A transaction is set paid only when CHIP reports `paid`, `cleared` or `settled`; it is set failed only on a terminal failure (`cancelled`, `error`, `expired`) and never when already paid; unpaid/intermediate statuses leave the record unchanged. Enforced: `includes/class-processor.php` `success_callback`, `redirect`, `handlePaid`, `handleFailed`.
   - I4 Both status handlers act only on transactions whose `payment_method` is `chip`. Enforced: `includes/class-processor.php` `handlePaid`, `handleFailed`.
   - I5 Concurrent callbacks for one submission are serialised by a MySQL named lock held across read-decide-write and released in a `finally` block; a lock result other than 1 is treated as busy. Enforced: `includes/class-processor.php` `success_callback`, `redirect`, `acquire_payment_lock`, `release_payment_lock`.
   - I6 Values written to the transaction and submission come from the sanitised CHIP response, not from the callback request. Enforced: `includes/class-processor.php` `handlePaid`.
-  - I7 An already-paid transaction skips the outbound CHIP read, and callback hits are throttled per submission. Enforced: `includes/class-processor.php` `success_callback`.
+  - I7 An already-paid transaction skips the outbound CHIP read, a failed CHIP read answers retryable 503, and callback hits are throttled with an atomic per-submission per-minute counter. Enforced: `includes/class-processor.php` `success_callback`, `callback_rate_allowed`.
 - sinks: transaction status, payment_total, charge_id and payment_note updates; submission payment_status update; `wppayform/form_payment_success` actions; activity log; payer redirect.
 
 ### S3 Admin settings page and CHIP settings screens

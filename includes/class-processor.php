@@ -476,6 +476,10 @@ class Chip_Paymattic_Processor {
 			return;
 		}
 
+		$payment_status  = isset( $payment['status'] ) && is_string( $payment['status'] ) ? $payment['status'] : '';
+		$paid_statuses   = array( 'paid', 'cleared', 'settled' );
+		$failed_statuses = array( 'cancelled', 'error', 'expired' );
+
 		if ( ! $this->acquire_payment_lock( $submission_id ) ) {
 			wp_die(
 				esc_html__( 'The payment is still being processed. Please try again in a moment.', 'chip-for-paymattic' ),
@@ -495,11 +499,12 @@ class Chip_Paymattic_Processor {
 				return;
 			}
 
-			if ( 'paid' !== $transaction->status && 'paid' === $payment['status'] ) {
+			if ( 'paid' !== $transaction->status && in_array( $payment_status, $paid_statuses, true ) ) {
 				$this->handlePaid( $submission, $transaction, $payment );
 			}
 
-			if ( 'failed' !== $transaction->status && 'paid' !== $payment['status'] ) {
+			if ( 'paid' !== $transaction->status && 'failed' !== $transaction->status
+				&& in_array( $payment_status, $failed_statuses, true ) ) {
 				$this->handleFailed( $submission, $transaction, $payment );
 			}
 		} finally {
@@ -752,24 +757,24 @@ class Chip_Paymattic_Processor {
 			return;
 		}
 
-		$rate_key = 'pymtc_chip_cb_rate_' . $submission_id;
-		$hits     = (int) get_transient( $rate_key );
-
-		if ( $hits >= 20 ) {
+		if ( ! $this->callback_rate_allowed( $submission_id ) ) {
 			status_header( 429 );
 			header( 'Retry-After: 60' );
 			return;
 		}
-
-		set_transient( $rate_key, $hits + 1, MINUTE_IN_SECONDS );
 
 		$option  = $this->get_settings( $submission->form_id );
 		$chip    = Chip_Paymattic_API::get_instance( $option['secret_key'], '' );
 		$payment = $chip->get_payment( $transaction['charge_id'] );
 
 		if ( ! is_array( $payment ) ) {
+			status_header( 503 );
+			header( 'Retry-After: 60' );
 			return;
 		}
+
+		$payment_status = isset( $payment['status'] ) && is_string( $payment['status'] ) ? $payment['status'] : '';
+		$paid_statuses  = array( 'paid', 'cleared', 'settled' );
 
 		if ( ! $this->acquire_payment_lock( $submission_id ) ) {
 			status_header( 503 );
@@ -785,12 +790,57 @@ class Chip_Paymattic_Processor {
 				return;
 			}
 
-			if ( 'paid' !== $transaction->status && 'paid' === $payment['status'] ) {
+			if ( 'paid' !== $transaction->status && in_array( $payment_status, $paid_statuses, true ) ) {
 				$this->handlePaid( $submission, $transaction, $payment );
 			}
 		} finally {
 			$this->release_payment_lock( $submission_id );
 		}
+	}
+
+	/**
+	 * Atomically increments the per-submission, per-minute callback counter.
+	 *
+	 * @param int $submission_id The submission id.
+	 * @return bool True when the request is within the per-minute budget.
+	 */
+	private function callback_rate_allowed( $submission_id ) {
+		global $wpdb;
+
+		$window      = (int) floor( time() / MINUTE_IN_SECONDS );
+		$option_name = 'pymtc_chip_cb_' . $submission_id . '_' . $window;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no') ON DUPLICATE KEY UPDATE option_value = LAST_INSERT_ID(CAST(option_value AS UNSIGNED) + 1)",
+				$option_name
+			)
+		);
+
+		if ( ! $affected ) {
+			return true;
+		}
+
+		if ( 1 === (int) $affected ) {
+			$count = 1;
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query(
+				$wpdb->prepare(
+					"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_name <> %s",
+					$wpdb->esc_like( 'pymtc_chip_cb_' . $submission_id . '_' ) . '%',
+					$option_name
+				)
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$count = (int) $wpdb->get_var( 'SELECT LAST_INSERT_ID()' );
+		}
+
+		wp_cache_delete( $option_name, 'options' );
+
+		return $count <= 20;
 	}
 
 	/**
