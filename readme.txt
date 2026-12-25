@@ -2,8 +2,8 @@
 Contributors: chipasia, wanzulnet, amirulazreen
 Tags: chip
 Requires at least: 6.1
-Tested up to: 7.1
-Stable tag: 1.1.4
+Tested up to: 7.2
+Stable tag: 1.1.5
 Requires PHP: 7.4
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
@@ -27,15 +27,12 @@ CHIP is a payment and business solutions platform that allow you to securely sel
 
 == Changelog ==
 
-= 1.1.4 - 2026-11-24 =
-* Fixed   - The settings page no longer warns that the default currency is not supported while MYR is selected and saved. The warning is hidden again when the currency is MYR, and still shown for every other currency.
-* Changed - PHP compatibility is now checked against PHP 7.4 through 8.6 on every change.
+= 1.1.5 - 2026-12-25 =
+* Security  - Release workflows no longer trust an unverified SVN certificate or pass the SVN password on the command line; CI actions and tooling are pinned to exact versions and WP-CLI is checksum-verified.
+* Security  - The payment return link now requires the submission's own hash before redirecting, so a submission id alone cannot disclose another payer's confirmation link.
+* Security  - Callback processing skips already-paid transactions, throttles repeated callback hits per submission, and treats a failed CHIP read or busy lock as retryable instead of silently succeeding.
+* Fixed     - A paid, cleared or settled CHIP purchase is no longer marked failed when the payer reopens the return URL; intermediate statuses are left unchanged.
 
-= 1.1.3 - 2026-09-24 =
-* Fixed   - Saving the CHIP credentials from Paymattic's own payment settings screen now works. It previously stopped with an error before storing anything.
-* Fixed   - The button that checks the CHIP credentials now answers. It previously stopped with an error instead of reporting whether the credentials work.
-* Fixed   - Credentials that CHIP rejects are now reported as not working. A response from CHIP that was not a success used to be read as if it were one, so an invalid Secret Key and Brand ID could look correct.
-* Fixed   - A form that uses its own CHIP credentials no longer uses the credentials of another form.
 [See changelog for all versions](https://raw.githubusercontent.com/CHIPAsia/chip-for-paymattic/main/changelog.txt).
 
 == Installation ==
