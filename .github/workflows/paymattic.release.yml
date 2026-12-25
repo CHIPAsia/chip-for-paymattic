@@ -10,14 +10,14 @@ jobs:
 
     steps:
       - name: Checkout Git repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3
 
       - name: Install SVN
         run: sudo apt-get install -y subversion
 
       - name: Checkout SVN /tags folder
         run: |
-          svn checkout --username "$SVN_USERNAME" --password "$SVN_PASSWORD" --non-interactive --trust-server-cert https://plugins.svn.wordpress.org/chip-for-paymattic/ svn-tags
+          svn checkout --non-interactive https://plugins.svn.wordpress.org/chip-for-paymattic/ svn-tags
 
       - name: Copy readme.txt from the latest version in /tags
         id: copy-readme
@@ -50,7 +50,7 @@ jobs:
         run: |
           cd svn-tags
 
-          svn commit trunk/readme.txt -m "Tag version ${{ steps.copy-readme.outputs.latest_tag }} as stable" \
+          printf '%s' "$SVN_PASSWORD" | svn commit trunk/readme.txt -m "Tag version ${{ steps.copy-readme.outputs.latest_tag }} as stable" \
             --username "$SVN_USERNAME" \
-            --password "$SVN_PASSWORD" \
-            --non-interactive --trust-server-cert
+            --password-from-stdin \
+            --non-interactive
